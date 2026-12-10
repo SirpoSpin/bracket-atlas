@@ -1,69 +1,238 @@
-import Image from "next/image";
+"use client";
+
+import { useState } from "react";
+import FooterBar from "./components/FooterBar";
+import HeroButton from "./components/HeroButton";
+import Modal from "./components/Modal";
+import TournamentTextbox from "./components/TournamentTextbox";
+import type { QueryItem } from "./types/QueryItem";
+import { Search, Trophy } from "lucide-react";
+
+const MAX_TAB_ITEMS = 8;
+const API_BASE_URL = "http://localhost:8000";
+const POLL_INTERVAL_MS = 1500;
+const MAX_POLL_ATTEMPTS = 40;
+
+interface TournamentStatusResult {
+  ready?: boolean;
+  scrape_required?: boolean;
+  scraping_required?: boolean;
+  needs_scrape?: boolean;
+  requires_scrape?: boolean;
+  status?: "loading" | "processing" | "scraping" | "ready";
+  tournament?: {
+    name?: string;
+  };
+}
+
+const isTournamentReady = (result: TournamentStatusResult) => {
+  if (result.ready === true) {
+    return true;
+  }
+  if (result.status === "ready") {
+    return true;
+  }
+  return !(
+    result.scrape_required ||
+    result.scraping_required ||
+    result.needs_scrape ||
+    result.requires_scrape ||
+    result.status === "loading" ||
+    result.status === "processing" ||
+    result.status === "scraping"
+  );
+};
 
 export default function Home() {
+  const [activeLookup, setActiveLookup] = useState<"tournament" | "player" | null>(null);
+  const [activeTabId, setActiveTabId] = useState<string | null>(null);
+  const [areHeroButtonsMounted, setAreHeroButtonsMounted] = useState(true);
+  const [isTabLimitModalOpen, setIsTabLimitModalOpen] = useState(false);
+  const [queryItems, setQueryItems] = useState<QueryItem[]>([]);
+  const activeTab = queryItems.find((item) => item.id === activeTabId);
+  const activeTournamentUrl =
+    activeLookup === "tournament" ? activeTab?.tournamentUrl ?? "" : "";
+
+  const addQueryTab = (type: "tournament" | "player") => {
+    if (queryItems.length >= MAX_TAB_ITEMS) {
+      setIsTabLimitModalOpen(true);
+      return;
+    }
+
+    const id = crypto.randomUUID();
+    setQueryItems((items) => [
+      ...items,
+      {
+        id,
+        type,
+        name:
+          type === "tournament"
+            ? "New Tournament Query"
+            : "New Player Query",
+        image: "",
+        tournamentUrl: type === "tournament" ? "" : undefined,
+      },
+    ]);
+    setActiveTabId(id);
+    setActiveLookup(type);
+  };
+
+  const handleAddTab = () => {
+    setActiveLookup(null);
+    setActiveTabId(null);
+    setAreHeroButtonsMounted(true);
+  };
+
+  const updateActiveTournamentUrl = (tournamentUrl: string) => {
+    if (!activeTabId) {
+      return;
+    }
+    setQueryItems((items) =>
+      items.map((item) =>
+        item.id === activeTabId
+          ? { ...item, tournamentUrl }
+          : item,
+      ),
+    );
+  };
+
+  const browseTournament = async (tabId: string, url: string) => {
+    setQueryItems((items) =>
+      items.map((item) =>
+        item.id === tabId
+          ? { ...item, tournamentUrl: url, tournamentStatus: "loading" }
+          : item,
+      ),
+    );
+
+    try {
+      for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt += 1) {
+        const response = await fetch(
+          `${API_BASE_URL}/api/tournaments/attendance`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ url }),
+          },
+        );
+
+        if (!response.ok) {
+          const error = await response.json();
+          throw new Error(error.detail || "Unable to browse tournament");
+        }
+
+        const result = (await response.json()) as TournamentStatusResult;
+        if (isTournamentReady(result)) {
+          setQueryItems((items) =>
+            items.map((item) =>
+              item.id === tabId
+                ? {
+                    ...item,
+                    name: result.tournament?.name || item.name,
+                    tournamentStatus: "ready",
+                  }
+                : item,
+            ),
+          );
+          return;
+        }
+
+        await new Promise((resolve) => window.setTimeout(resolve, POLL_INTERVAL_MS));
+      }
+
+      console.error("Tournament data did not become ready in time");
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : error);
+      setQueryItems((items) =>
+        items.map((item) =>
+          item.id === tabId
+            ? { ...item, tournamentStatus: undefined }
+            : item,
+        ),
+      );
+    }
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+    <main className="flex min-h-screen flex-col overflow-hidden">
+      <section className="relative flex flex-1 overflow-hidden">
+        {areHeroButtonsMounted && (
+          <div
+            aria-hidden={activeLookup !== null}
+            inert={activeLookup !== null}
+            onTransitionEnd={(event) => {
+              if (
+                activeLookup !== null &&
+                event.target === event.currentTarget &&
+                (event.propertyName === "translate" ||
+                  event.propertyName === "transform")
+              ) {
+                setAreHeroButtonsMounted(false);
+              }
+            }}
+            className={`absolute inset-0 flex flex-col items-end justify-center gap-4 py-8 transition-transform duration-500 ease-in-out ${
+              activeLookup !== null
+                ? "pointer-events-none translate-x-full md:translate-x-1/2"
+                : "translate-x-0"
+            }`}
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
+            <HeroButton
+              heading="Lookup a tournament"
+              subheading="Find a tournament using a startgg url"
+              icon={Trophy}
+              size="compact"
+              onClick={() => addQueryTab("tournament")}
             />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+            <HeroButton
+              heading="Lookup a player"
+              subheading="Find a player using their startgg id or player name"
+              icon={Search}
+              onClick={() => addQueryTab("player")}
+            />
+          </div>
+        )}
+        <TournamentTextbox
+            isVisible={activeLookup === "tournament"}
+            value={activeTournamentUrl}
+            onValueChange={updateActiveTournamentUrl}
+          onBrowseTournament={(url) => {
+              if (activeTabId) {
+                void browseTournament(activeTabId, url);
+              }
+          }}
+        />
+      </section>
+      <FooterBar
+        tabs={queryItems}
+        onAddTab={handleAddTab}
+        onCloseTab={(tab) => {
+          setQueryItems((items) => items.filter((item) => item.id !== tab.id));
+          if (activeTabId === tab.id) {
+            setActiveLookup(null);
+            setActiveTabId(null);
+            setAreHeroButtonsMounted(true);
+          }
+        }}
+        onTabClick={(tab) => {
+          if (tab.type === "tournament" || tab.type === "player") {
+            setAreHeroButtonsMounted(false);
+            setActiveTabId(tab.id);
+            setActiveLookup(tab.type);
+          }
+        }}
+      />
+      <Modal
+        isOpen={isTabLimitModalOpen}
+        onClose={() => setIsTabLimitModalOpen(false)}
+        title="Tab limit reached"
+      >
+        <p>
+          You can have up to {MAX_TAB_ITEMS} tabs open at once. Please close a
+          tab before opening another.
+        </p>
+      </Modal>
+    </main>
   );
 }
