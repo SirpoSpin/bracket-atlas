@@ -30,7 +30,7 @@ export default function TabItem({ item, onClick, onClose }: TabItemProps) {
                     ) : item.type === "tournament" && item.tournamentStatus === "ready" ? (
                         <span
                             aria-label="Tournament is ready"
-                            className="absolute inset-0 rounded-full bg-[#ff9f43]"
+                            className="absolute inset-0 rounded-full bg-[#57ff89]"
                         />
                     ) : item.image ? (
                         <Image
